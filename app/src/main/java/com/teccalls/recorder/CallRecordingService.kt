@@ -83,12 +83,17 @@ class CallRecordingService : Service() {
         val file = File(recordingsDir(), "call_$stamp.m4a")
         currentFile = file
 
-        // Try the call-audio sources first (both sides), then plain mic.
-        val sources = intArrayOf(
-            MediaRecorder.AudioSource.VOICE_CALL,
-            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-            MediaRecorder.AudioSource.MIC
-        )
+        // Call-line flavor tries the call-audio sources (both sides where the
+        // phone allows it); mic flavor records straight from the microphone.
+        val sources = if (BuildConfig.USE_CALL_AUDIO) {
+            intArrayOf(
+                MediaRecorder.AudioSource.VOICE_CALL,
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                MediaRecorder.AudioSource.MIC
+            )
+        } else {
+            intArrayOf(MediaRecorder.AudioSource.MIC)
+        }
         for (src in sources) {
             val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 MediaRecorder(this)
