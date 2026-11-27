@@ -31,7 +31,37 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
-packaging { resources { excludes += setOf("META-INF/NOTICE.md", "META-INF/LICENSE.md", "META-INF/NOTICE", "META-INF/LICENSE", "META-INF/DEPENDENCIES") } }
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/NOTICE.md",
+                "META-INF/LICENSE.md",
+                "META-INF/NOTICE",
+                "META-INF/LICENSE",
+                "META-INF/DEPENDENCIES"
+            )
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    // Two versions from one build: one records the call-audio line, one the mic.
+    flavorDimensions += "source"
+    productFlavors {
+        create("callline") {
+            dimension = "source"
+            buildConfigField("boolean", "USE_CALL_AUDIO", "true")
+            manifestPlaceholders["appLabel"] = "TecCalls Call line"
+        }
+        create("mic") {
+            dimension = "source"
+            applicationIdSuffix = ".mic"
+            buildConfigField("boolean", "USE_CALL_AUDIO", "false")
+            manifestPlaceholders["appLabel"] = "TecCalls Mic"
+        }
+    }
 }
 
 dependencies {
