@@ -83,10 +83,10 @@ class CallRecordingService : Service() {
         val file = File(recordingsDir(), "call_$stamp.m4a")
         currentFile = file
 
-        // Record from the microphone. On phones that block the call-audio
-        // channel (most of them), the call-audio sources return SILENCE, so we
-        // use the mic — put the call on speakerphone and it captures both sides.
+        // Try the call-audio sources first (both sides), then plain mic.
         val sources = intArrayOf(
+            MediaRecorder.AudioSource.VOICE_CALL,
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
             MediaRecorder.AudioSource.MIC
         )
         for (src in sources) {
