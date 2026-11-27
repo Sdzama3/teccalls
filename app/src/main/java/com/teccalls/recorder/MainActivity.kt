@@ -78,6 +78,21 @@ class MainActivity : AppCompatActivity() {
             retryLeftovers()
             // Keep clearing leftovers in the background whenever there's internet.
             if (Prefs.emailConfigured(this)) BackupWorker.schedule(this)
+            // Auto-call-recording needs phone + mic permission up front.
+            if (Prefs.autoRecordCalls(this)) ensureCallPermissions()
+        }
+    }
+
+    private fun ensureCallPermissions() {
+        val needed = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) needed.add(Manifest.permission.RECORD_AUDIO)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE)
+            != PackageManager.PERMISSION_GRANTED
+        ) needed.add(Manifest.permission.READ_PHONE_STATE)
+        if (needed.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, needed.toTypedArray(), 103)
         }
     }
 

@@ -3,6 +3,7 @@ package com.teccalls.recorder
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -24,8 +25,10 @@ class SettingsActivity : AppCompatActivity() {
         val sender = findViewById<EditText>(R.id.senderEmail)
         val pw = findViewById<EditText>(R.id.appPassword)
         val recipient = findViewById<EditText>(R.id.recipient)
+        val autoRec = findViewById<CheckBox>(R.id.autoRecordCalls)
         val save = findViewById<Button>(R.id.saveButton)
 
+        autoRec.isChecked = Prefs.autoRecordCalls(this)
         if (Prefs.destination(this) == Prefs.DEST_EMAIL) email.isChecked = true else phone.isChecked = true
         emailBox.visibility = if (email.isChecked) View.VISIBLE else View.GONE
         sender.setText(Prefs.senderEmail(this))
@@ -50,6 +53,7 @@ class SettingsActivity : AppCompatActivity() {
                 pw.text.toString().trim(),
                 recipient.text.toString().trim()
             )
+            Prefs.setAutoRecordCalls(this, autoRec.isChecked)
             Toast.makeText(this, "Saved.", Toast.LENGTH_SHORT).show()
             finish()
         }
