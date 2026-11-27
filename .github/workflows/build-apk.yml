@@ -1,5 +1,7 @@
 name: Build TecCalls APK
 
+# Builds the app in the cloud and attaches the APK to the run.
+# Runs on every push, and can be started by hand from the Actions tab.
 on:
   push:
   workflow_dispatch:
@@ -25,8 +27,8 @@ jobs:
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
 
-      - name: Upload the APK
+      - name: Upload the APKs
         uses: actions/upload-artifact@v4
         with:
-          name: TecCalls-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: TecCalls-apks
+          path: app/build/outputs/apk/*/debug/*.apk
