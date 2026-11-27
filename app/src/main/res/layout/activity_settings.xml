@@ -77,6 +77,20 @@
                 android:inputType="textEmailAddress" />
         </LinearLayout>
 
+        <CheckBox
+            android:id="@+id/autoRecordCalls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Automatically record calls"
+            android:layout_marginTop="20dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Starts recording on its own when a call begins and emails it when the call ends. It tries to capture both voices; if your phone blocks that, put the call on speakerphone so the mic hears both sides."
+            android:textSize="12sp"
+            android:paddingTop="4dp" />
+
         <Button
             android:id="@+id/saveButton"
             android:layout_width="match_parent"
