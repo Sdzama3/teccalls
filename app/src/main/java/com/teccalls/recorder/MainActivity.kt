@@ -109,7 +109,7 @@ class MainActivity : AppCompatActivity() {
     private fun retryLeftovers() {
         if (!Prefs.emailConfigured(this) || isRecording) return
         val leftovers = recordingsDir().listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".m4a") }
+            ?.filter { it.isFile && (it.name.endsWith(".aac") || it.name.endsWith(".m4a")) }
             ?.sortedBy { it.lastModified() } ?: return
         if (leftovers.isEmpty()) return
 
@@ -142,7 +142,7 @@ class MainActivity : AppCompatActivity() {
     private fun refreshList() {
         files.clear()
         recordingsDir().listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".m4a") }
+            ?.filter { it.isFile && (it.name.endsWith(".aac") || it.name.endsWith(".m4a")) }
             ?.sortedByDescending { it.lastModified() }
             ?.let { files.addAll(it) }
         adapter.clear()
@@ -177,7 +177,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startRecording() {
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
-        val file = File(recordingsDir(), "rec_$stamp.m4a")
+        val file = File(recordingsDir(), "rec_$stamp.aac")
         currentFile = file
 
         val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -189,7 +189,7 @@ class MainActivity : AppCompatActivity() {
         try {
             rec.apply {
                 setAudioSource(MediaRecorder.AudioSource.MIC)
-                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS)
                 setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                 setAudioEncodingBitRate(128000)
                 setAudioSamplingRate(44100)
@@ -253,8 +253,8 @@ class MainActivity : AppCompatActivity() {
             try { Thread.sleep(400) } catch (_: InterruptedException) {}
         }
         if (info.isEmpty()) return f
-        val stamp = f.name.removePrefix("rec_").removePrefix("call_").removeSuffix(".m4a")
-        val target = File(f.parentFile, "call_${info}_$stamp.m4a")
+        val stamp = f.name.removePrefix("rec_").removePrefix("call_").removeSuffix(".aac").removeSuffix(".m4a")
+        val target = File(f.parentFile, "call_${info}_$stamp.aac")
         return if (f.renameTo(target)) target else f
     }
 
@@ -318,7 +318,7 @@ class MainActivity : AppCompatActivity() {
     private fun shareChooser(file: File) {
         val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "audio/mp4"
+            type = "audio/aac"
             putExtra(Intent.EXTRA_SUBJECT, "Recording: ${file.name}")
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

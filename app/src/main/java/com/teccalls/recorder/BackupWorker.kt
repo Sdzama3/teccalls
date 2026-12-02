@@ -26,7 +26,7 @@ class BackupWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
 
         val dir = c.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: c.filesDir
         val files = dir.listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".m4a") }
+            ?.filter { it.isFile && (it.name.endsWith(".aac") || it.name.endsWith(".m4a")) }
             ?.sortedBy { it.lastModified() }
             ?: return Result.success()
         if (files.isEmpty()) return Result.success()

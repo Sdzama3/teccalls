@@ -81,7 +81,7 @@ class CallRecordingService : Service() {
         }
 
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
-        val file = File(recordingsDir(), "call_$stamp.m4a")
+        val file = File(recordingsDir(), "call_$stamp.aac")
         currentFile = file
 
         // Call-line flavor tries the call-audio sources (both sides where the
@@ -104,7 +104,7 @@ class CallRecordingService : Service() {
             }
             try {
                 rec.setAudioSource(src)
-                rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                rec.setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS)
                 rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                 rec.setAudioEncodingBitRate(128000)
                 rec.setAudioSamplingRate(44100)
@@ -163,8 +163,8 @@ class CallRecordingService : Service() {
             try { Thread.sleep(400) } catch (_: InterruptedException) {}
         }
         if (info.isEmpty()) return f
-        val stamp = f.name.removePrefix("call_").removeSuffix(".m4a")
-        val target = File(f.parentFile, "call_${info}_$stamp.m4a")
+        val stamp = f.name.removePrefix("call_").removeSuffix(".aac").removeSuffix(".m4a")
+        val target = File(f.parentFile, "call_${info}_$stamp.aac")
         return if (f.renameTo(target)) target else f
     }
 
