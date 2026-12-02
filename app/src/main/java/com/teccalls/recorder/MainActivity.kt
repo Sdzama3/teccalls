@@ -10,6 +10,7 @@ import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.provider.CallLog
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ListView
@@ -78,8 +79,9 @@ class MainActivity : AppCompatActivity() {
             retryLeftovers()
             // Keep clearing leftovers in the background whenever there's internet.
             if (Prefs.emailConfigured(this)) BackupWorker.schedule(this)
-            // Auto-call-recording needs phone + mic permission up front.
-            if (Prefs.autoRecordCalls(this)) ensureCallPermissions()
+            // Request mic + phone + call-log up front, so recordings (auto OR
+            // manual) can be tagged with the call's number.
+            ensureCallPermissions()
         }
     }
 
@@ -222,9 +224,62 @@ class MainActivity : AppCompatActivity() {
         refreshList()
 
         if (ok) {
-            currentFile?.let { if (it.exists()) routeRecording(it, manual = false) }
+            val f = currentFile
+            if (f != null && f.exists()) {
+                statusText.text = "Saving…"
+                Thread {
+                    val tagged = tagWithCallNumber(f)
+                    runOnUiThread {
+                        refreshList()
+                        routeRecording(tagged, manual = false)
+                    }
+                }.start()
+            }
             // If email is on, also queue a background send in case we're offline now.
             if (Prefs.emailConfigured(this)) BackupWorker.nudge(this)
+        }
+    }
+
+    /**
+     * Renames a recording to include the most recent call's number + direction,
+     * read from the call log (e.g. call_out_+265999257422_...). Works for
+     * manual recordings too — tap Stop after the call ends for the right number.
+     */
+    private fun tagWithCallNumber(f: File): File {
+        var info = ""
+        for (attempt in 0 until 6) {
+            info = lastCallInfo()
+            if (info.isNotEmpty()) break
+            try { Thread.sleep(400) } catch (_: InterruptedException) {}
+        }
+        if (info.isEmpty()) return f
+        val stamp = f.name.removePrefix("rec_").removePrefix("call_").removeSuffix(".m4a")
+        val target = File(f.parentFile, "call_${info}_$stamp.m4a")
+        return if (f.renameTo(target)) target else f
+    }
+
+    private fun lastCallInfo(): String {
+        return try {
+            contentResolver.query(
+                CallLog.Calls.CONTENT_URI,
+                arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.TYPE),
+                null, null,
+                "${CallLog.Calls.DATE} DESC"
+            )?.use { cur ->
+                if (cur.moveToFirst()) {
+                    val raw = cur.getString(0) ?: ""
+                    val number = raw.filter { it.isDigit() || it == '+' }.ifEmpty { "unknown" }
+                    val dir = when (cur.getInt(1)) {
+                        CallLog.Calls.INCOMING_TYPE -> "in"
+                        CallLog.Calls.OUTGOING_TYPE -> "out"
+                        CallLog.Calls.MISSED_TYPE -> "missed"
+                        else -> "call"
+                    }
+                    "${dir}_$number"
+                } else ""
+            } ?: ""
+        } catch (e: Exception) {
+            "" // no READ_CALL_LOG permission, or the query failed
         }
     }
 
