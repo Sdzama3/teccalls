@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.CallLog
+import android.telephony.TelephonyManager
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ListView
@@ -31,6 +32,7 @@ class MainActivity : AppCompatActivity() {
     private var recorder: MediaRecorder? = null
     private var isRecording = false
     private var currentFile: File? = null
+    private var recordingIsCall = false
 
     private lateinit var statusText: TextView
     private lateinit var recordButton: Button
@@ -179,6 +181,7 @@ class MainActivity : AppCompatActivity() {
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
         val file = File(recordingsDir(), "rec_$stamp.aac")
         currentFile = file
+        recordingIsCall = isInCall() // only tag a number when this is a real call
 
         val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(this)
@@ -228,7 +231,7 @@ class MainActivity : AppCompatActivity() {
             if (f != null && f.exists()) {
                 statusText.text = "Saving…"
                 Thread {
-                    val tagged = tagWithCallNumber(f)
+                    val tagged = if (recordingIsCall) tagWithCallNumber(f) else f
                     runOnUiThread {
                         refreshList()
                         routeRecording(tagged, manual = false)
@@ -237,6 +240,17 @@ class MainActivity : AppCompatActivity() {
             }
             // If email is on, also queue a background send in case we're offline now.
             if (Prefs.emailConfigured(this)) BackupWorker.nudge(this)
+        }
+    }
+
+    /** True if the phone is on a call right now (so a recording is a call, not a memo). */
+    private fun isInCall(): Boolean {
+        return try {
+            val tm = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+            @Suppress("DEPRECATION")
+            tm.callState != TelephonyManager.CALL_STATE_IDLE
+        } catch (e: Exception) {
+            false
         }
     }
 
