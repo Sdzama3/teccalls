@@ -11,6 +11,7 @@ import android.media.MediaRecorder
 import android.os.Build
 import android.os.Environment
 import android.os.IBinder
+import android.provider.CallLog
 import androidx.core.app.NotificationCompat
 import java.io.File
 import java.text.SimpleDateFormat
@@ -134,18 +135,66 @@ class CallRecordingService : Service() {
         }
         val f = currentFile
         currentFile = null
-        if (f != null && f.exists() && f.length() > 0 && Prefs.emailConfigured(this)) {
-            val ctx = applicationContext
-            Thread {
+        if (f == null || !f.exists() || f.length() <= 0L) return
+
+        val ctx = applicationContext
+        val emailOn = Prefs.emailConfigured(ctx)
+        Thread {
+            // Rename the file to include the call's number + direction, then send it.
+            val tagged = renameWithCallInfo(ctx, f)
+            if (emailOn) {
                 try {
-                    Backup.sendRecording(ctx, f)
-                    f.delete()
+                    Backup.sendRecording(ctx, tagged)
+                    tagged.delete()
                 } catch (e: Exception) {
                     // keep it; the background worker will retry
                 }
-            }.start()
-            BackupWorker.nudge(this)
+            }
+        }.start()
+        if (emailOn) BackupWorker.nudge(this)
+    }
+
+    /** Reads the most recent call's number + direction and renames the file to include it. */
+    private fun renameWithCallInfo(c: Context, f: File): File {
+        var info = ""
+        for (attempt in 0 until 6) {
+            info = lastCallInfo(c)
+            if (info.isNotEmpty()) break
+            try { Thread.sleep(400) } catch (_: InterruptedException) {}
         }
+        if (info.isEmpty()) return f
+        val stamp = f.name.removePrefix("call_").removeSuffix(".m4a")
+        val target = File(f.parentFile, "call_${info}_$stamp.m4a")
+        return if (f.renameTo(target)) target else f
+    }
+
+    private fun lastCallInfo(c: Context): String {
+        return try {
+            c.contentResolver.query(
+                CallLog.Calls.CONTENT_URI,
+                arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.TYPE),
+                null, null,
+                "${CallLog.Calls.DATE} DESC"
+            )?.use { cur ->
+                if (cur.moveToFirst()) {
+                    val number = cur.getString(0)?.let { sanitizeNumber(it) } ?: "unknown"
+                    val dir = when (cur.getInt(1)) {
+                        CallLog.Calls.INCOMING_TYPE -> "in"
+                        CallLog.Calls.OUTGOING_TYPE -> "out"
+                        CallLog.Calls.MISSED_TYPE -> "missed"
+                        else -> "call"
+                    }
+                    "${dir}_$number"
+                } else ""
+            } ?: ""
+        } catch (e: Exception) {
+            "" // no READ_CALL_LOG permission, or the query failed
+        }
+    }
+
+    private fun sanitizeNumber(number: String): String {
+        val cleaned = number.filter { it.isDigit() || it == '+' }
+        return if (cleaned.isEmpty()) "unknown" else cleaned
     }
 
     override fun onDestroy() {
