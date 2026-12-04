@@ -368,9 +368,11 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 // Sending failed — keep the file on the phone so it is never lost.
+                // Show the full reason on screen so it can be read/screenshotted.
+                val reason = (e.message ?: e.toString()).take(300)
                 runOnUiThread {
-                    statusText.text = "Email failed — kept on phone"
-                    notifyUser("Email failed — kept on phone", e.message ?: "Unknown error")
+                    statusText.text = "Email failed — kept on phone.\nReason: $reason"
+                    notifyUser("Email failed — kept on phone", reason)
                 }
             }
         }.start()
