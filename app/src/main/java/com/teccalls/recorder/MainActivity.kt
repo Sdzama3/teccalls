@@ -7,10 +7,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.PowerManager
 import android.provider.CallLog
+import android.provider.Settings
 import android.telephony.TelephonyManager
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -69,6 +72,18 @@ class MainActivity : AppCompatActivity() {
         autoStartCheck.isChecked = Prefs.autoRecordCalls(this)
         autoStartCheck.setOnCheckedChangeListener { _, checked ->
             Prefs.setAutoRecordCalls(this, checked)
+            if (checked) {
+                // Make sure auto call-recording can actually fire: grab every
+                // permission, then ask the system to stop freezing the app in
+                // the background (the setting that lets it wake for a call).
+                ensureCallPermissions()
+                requestBatteryExemption()
+                Toast.makeText(
+                    this,
+                    "Also lock TecCalls in Recents (drag it down / tap the padlock) so the phone won't close it.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
         listView.setOnItemClickListener { _, _, position, _ ->
             if (position < files.size) routeRecording(files[position], manual = true)
@@ -107,6 +122,31 @@ class MainActivity : AppCompatActivity() {
         ) needed.add(Manifest.permission.READ_CALL_LOG)
         if (needed.isNotEmpty()) {
             ActivityCompat.requestPermissions(this, needed.toTypedArray(), 103)
+        }
+    }
+
+    /**
+     * Asks the system to exempt the app from battery optimization. Without this,
+     * aggressive phones (Tecno/Infinix/Xiaomi) freeze the app when it is closed,
+     * so the "a call started" signal never reaches it and nothing records.
+     * Opens the standard system dialog; falls back to the app's details page.
+     */
+    private fun requestBatteryExemption() {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                    .setData(Uri.parse("package:$packageName"))
+                startActivity(i)
+            }
+        } catch (e: Exception) {
+            // Some phones block that dialog — open the app's settings page instead.
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                        .setData(Uri.parse("package:$packageName"))
+                )
+            } catch (_: Exception) {}
         }
     }
 
