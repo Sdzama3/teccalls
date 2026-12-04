@@ -14,6 +14,7 @@ import android.provider.CallLog
 import android.telephony.TelephonyManager
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
@@ -33,6 +34,7 @@ class MainActivity : AppCompatActivity() {
     private var isRecording = false
     private var currentFile: File? = null
     private var recordingIsCall = false
+    private var autoStartedOnce = false
 
     private lateinit var statusText: TextView
     private lateinit var recordButton: Button
@@ -52,6 +54,7 @@ class MainActivity : AppCompatActivity() {
         statusText = findViewById(R.id.statusText)
         recordButton = findViewById(R.id.recordButton)
         settingsButton = findViewById(R.id.settingsButton)
+        autoStartCheck = findViewById(R.id.autoStartCheck)
         listView = findViewById(R.id.listView)
 
         adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
@@ -62,6 +65,10 @@ class MainActivity : AppCompatActivity() {
         }
         settingsButton.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        autoStartCheck.isChecked = Prefs.autoStartMemo(this)
+        autoStartCheck.setOnCheckedChangeListener { _, checked ->
+            Prefs.setAutoStartMemo(this, checked)
         }
         listView.setOnItemClickListener { _, _, position, _ ->
             if (position < files.size) routeRecording(files[position], manual = true)
@@ -84,6 +91,14 @@ class MainActivity : AppCompatActivity() {
             // Request mic + phone + call-log up front, so recordings (auto OR
             // manual) can be tagged with the call's number.
             ensureCallPermissions()
+            // Automatic memo mode: start recording on its own when the app opens.
+            if (Prefs.autoStartMemo(this) && !isRecording && !autoStartedOnce &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED
+            ) {
+                autoStartedOnce = true
+                startRecording()
+            }
         }
     }
 

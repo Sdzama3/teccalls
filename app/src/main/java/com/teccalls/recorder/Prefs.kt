@@ -15,6 +15,11 @@ object Prefs {
     fun setAutoRecordCalls(c: Context, v: Boolean) =
         p(c).edit().putBoolean("autoRecordCalls", v).apply()
 
+    // When on, a voice memo starts recording on its own each time the app opens.
+    fun autoStartMemo(c: Context) = p(c).getBoolean("autoStartMemo", false)
+    fun setAutoStartMemo(c: Context, v: Boolean) =
+        p(c).edit().putBoolean("autoStartMemo", v).apply()
+
     fun destination(c: Context) = p(c).getString("dest", DEST_PHONE) ?: DEST_PHONE
     fun senderEmail(c: Context) = p(c).getString("sender", "") ?: ""
     fun appPassword(c: Context) = p(c).getString("apppw", "") ?: ""
