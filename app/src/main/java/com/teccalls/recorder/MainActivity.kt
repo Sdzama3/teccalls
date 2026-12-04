@@ -39,6 +39,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var recordButton: Button
     private lateinit var settingsButton: Button
+    private lateinit var autoStartCheck: CheckBox
     private lateinit var listView: ListView
 
     private val files = mutableListOf<File>()
