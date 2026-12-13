@@ -74,13 +74,14 @@ class MainActivity : AppCompatActivity() {
             Prefs.setAutoRecordCalls(this, checked)
             if (checked) {
                 // Make sure auto call-recording can actually fire: grab every
-                // permission, then ask the system to stop freezing the app in
-                // the background (the setting that lets it wake for a call).
+                // permission, allow all-files access (to read the phone's own
+                // recordings), then stop the system freezing the app in background.
                 ensureCallPermissions()
+                requestAllFilesAccess()
                 requestBatteryExemption()
                 Toast.makeText(
                     this,
-                    "Also lock TecCalls in Recents (drag it down / tap the padlock) so the phone won't close it.",
+                    "Keep the phone's own 'Auto-record Calls' ON. Also lock TecCalls in Recents so it won't be closed.",
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -102,11 +103,47 @@ class MainActivity : AppCompatActivity() {
             statusText.text = Prefs.summary(this)
             retryLeftovers()
             // Keep clearing leftovers in the background whenever there's internet.
-            if (Prefs.emailConfigured(this)) BackupWorker.schedule(this)
+            if (Prefs.emailConfigured(this)) {
+                BackupWorker.schedule(this)
+                requestAllFilesAccess()   // needed to read the phone's own recordings
+                harvestNow()              // email any the phone already recorded
+            }
             // Request mic + phone + call-log up front, so recordings (auto OR
             // manual) can be tagged with the call's number.
             ensureCallPermissions()
         }
+    }
+
+    /**
+     * Asks for "All files access" so TecCalls can read the folder where the phone's
+     * own call recorder saves recordings (e.g. Music/PhoneRecord). Opens the system
+     * grant screen once; harmless if already granted.
+     */
+    private fun requestAllFilesAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                        .setData(Uri.parse("package:$packageName"))
+                )
+            } catch (e: Exception) {
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    /** Emails any recordings the phone's own recorder already saved, then clears them. */
+    private fun harvestNow() {
+        if (!Prefs.emailConfigured(this) || !PhoneHarvest.hasAccess(this)) return
+        Thread {
+            val n = try { PhoneHarvest.sendAll(applicationContext) } catch (e: Exception) { 0 }
+            if (n > 0) runOnUiThread {
+                refreshList()
+                statusText.text = "Emailed $n call recording(s) from the phone; space freed"
+            }
+        }.start()
     }
 
     private fun ensureCallPermissions() {
@@ -190,10 +227,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshList() {
         files.clear()
-        recordingsDir().listFiles()
+        val own = recordingsDir().listFiles()
             ?.filter { it.isFile && (it.name.endsWith(".aac") || it.name.endsWith(".m4a")) }
-            ?.sortedByDescending { it.lastModified() }
-            ?.let { files.addAll(it) }
+            ?.toList() ?: emptyList()
+        // Also show the recordings the phone's own call recorder has saved.
+        val phone = try {
+            if (PhoneHarvest.hasAccess(this)) PhoneHarvest.findFiles() else emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+        (own + phone).sortedByDescending { it.lastModified() }.let { files.addAll(it) }
         adapter.clear()
         adapter.addAll(files.map { it.name })
         adapter.notifyDataSetChanged()

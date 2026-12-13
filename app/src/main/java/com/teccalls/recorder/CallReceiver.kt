@@ -3,13 +3,14 @@ package com.teccalls.recorder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.telephony.TelephonyManager
 
 /**
- * Listens for phone-call state changes. When a call connects it starts the
- * recording service; when the call ends it tells the service to stop and send.
- * Only acts if the user turned on "Automatically record calls" in Settings.
+ * Listens for phone-call state changes. When a call ends, it schedules TecCalls
+ * to harvest the recording the phone's OWN call recorder just saved — emailing it
+ * (both sides of the call) and deleting it to free space. The phone does the
+ * recording; TecCalls does the delivery. Only acts if the user turned on
+ * "Record automatically when there is a call."
  */
 class CallReceiver : BroadcastReceiver() {
 
@@ -18,29 +19,10 @@ class CallReceiver : BroadcastReceiver() {
         if (!Prefs.autoRecordCalls(context)) return
 
         val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE)
-        val svc = Intent(context, CallRecordingService::class.java)
-
-        when (state) {
-            TelephonyManager.EXTRA_STATE_OFFHOOK -> {
-                svc.action = CallRecordingService.ACTION_START
-                startService(context, svc)
-            }
-            TelephonyManager.EXTRA_STATE_IDLE -> {
-                svc.action = CallRecordingService.ACTION_STOP
-                startService(context, svc)
-            }
-        }
-    }
-
-    private fun startService(context: Context, svc: Intent) {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(svc)
-            } else {
-                context.startService(svc)
-            }
-        } catch (e: Exception) {
-            // Some OS versions block starting a service from the background.
+        if (state == TelephonyManager.EXTRA_STATE_IDLE) {
+            // Call just ended — give the phone's recorder a moment to finish writing,
+            // then email + delete the new recording when there's a connection.
+            BackupWorker.harvestSoon(context)
         }
     }
 }

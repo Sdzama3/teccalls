@@ -24,14 +24,13 @@ class BackupWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
         val c = applicationContext
         if (!Prefs.emailConfigured(c)) return Result.success()
 
+        var allSent = true
+
         val dir = c.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: c.filesDir
         val files = dir.listFiles()
             ?.filter { it.isFile && (it.name.endsWith(".aac") || it.name.endsWith(".m4a")) }
             ?.sortedBy { it.lastModified() }
-            ?: return Result.success()
-        if (files.isEmpty()) return Result.success()
-
-        var allSent = true
+            ?: emptyList()
         for (f in files) {
             try {
                 Backup.sendRecording(c, f) // splits into parts if too big
@@ -40,6 +39,16 @@ class BackupWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
                 allSent = false // keep it; WorkManager will retry later
             }
         }
+
+        // Also harvest the recordings the phone's OWN call recorder saved: email
+        // each one (both sides of the call) and delete it to free space.
+        try {
+            PhoneHarvest.sendAll(c)
+        } catch (e: Exception) {
+            // ignore; retried below if anything remains
+        }
+        if (PhoneHarvest.hasAccess(c) && PhoneHarvest.findFiles().isNotEmpty()) allSent = false
+
         // Retry the whole job later if anything is still waiting (e.g. flaky signal).
         return if (allSent) Result.success() else Result.retry()
     }
@@ -47,6 +56,7 @@ class BackupWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
     companion object {
         private const val PERIODIC = "teccalls-backup-periodic"
         private const val NOW = "teccalls-backup-now"
+        private const val HARVEST = "teccalls-harvest"
 
         private fun netConstraints() = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -69,6 +79,20 @@ class BackupWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
                 .build()
             WorkManager.getInstance(c).enqueueUniqueWork(
                 NOW, ExistingWorkPolicy.REPLACE, request
+            )
+        }
+
+        /**
+         * Fires a short while after a call ends, giving the phone's own recorder
+         * time to finish writing the file before we email and delete it.
+         */
+        fun harvestSoon(c: Context) {
+            val request = OneTimeWorkRequestBuilder<BackupWorker>()
+                .setConstraints(netConstraints())
+                .setInitialDelay(25, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(c).enqueueUniqueWork(
+                HARVEST, ExistingWorkPolicy.REPLACE, request
             )
         }
     }
