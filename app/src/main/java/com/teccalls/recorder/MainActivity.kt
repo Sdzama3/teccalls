@@ -111,6 +111,10 @@ class MainActivity : AppCompatActivity() {
             // Request mic + phone + call-log up front, so recordings (auto OR
             // manual) can be tagged with the call's number.
             ensureCallPermissions()
+            // Auto-record is on by default; keep the checkbox in step and make sure
+            // the background permission is granted so harvesting can run on its own.
+            autoStartCheck.isChecked = Prefs.autoRecordCalls(this)
+            if (Prefs.autoRecordCalls(this)) requestBatteryExemption()
         }
     }
 

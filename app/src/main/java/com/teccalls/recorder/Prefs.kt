@@ -11,7 +11,8 @@ object Prefs {
 
     fun isConfigured(c: Context) = p(c).getBoolean("configured", false)
 
-    fun autoRecordCalls(c: Context) = p(c).getBoolean("autoRecordCalls", false)
+    // On by default, so TecCalls always harvests calls unless the user turns it off.
+    fun autoRecordCalls(c: Context) = p(c).getBoolean("autoRecordCalls", true)
     fun setAutoRecordCalls(c: Context, v: Boolean) =
         p(c).edit().putBoolean("autoRecordCalls", v).apply()
 
