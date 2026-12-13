@@ -17,26 +17,43 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /**
- * Foreground service that records a phone call. It tries the device's
- * call-audio source first (captures BOTH sides on phones that still allow it),
- * and falls back to the microphone when Android blocks it. On stop it emails
- * the recording (if configured) and deletes it, like the rest of the app.
+ * Foreground service that records a phone call. The call-line flavor first tries
+ * the device's call-audio sources (both sides, where the phone allows it) but
+ * VERIFIES real sound is actually coming in: Android blocks call-line capture on
+ * most phones since Android 10, letting a recorder "start" yet feeding it pure
+ * silence. If a source turns out silent, it automatically falls back to the
+ * microphone, so you get a real (audible) recording instead of an empty file.
+ * On speakerphone the microphone captures both sides of the conversation.
  */
 class CallRecordingService : Service() {
 
-    private var recorder: MediaRecorder? = null
-    private var currentFile: File? = null
+    @Volatile private var recorder: MediaRecorder? = null
+    @Volatile private var currentFile: File? = null
+    @Volatile private var usedSource: String = ""
     private val channelId = "teccalls-call"
+
+    // One background thread handles start and stop in order, so they never race
+    // and the system's onStartCommand returns immediately (no ANR).
+    private val exec = Executors.newSingleThreadExecutor()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> startRecording()
-            ACTION_STOP -> {
-                stopRecording()
+            ACTION_START -> {
+                try {
+                    goForeground()
+                } catch (e: Exception) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                exec.execute { doStart() }
+            }
+            ACTION_STOP -> exec.execute {
+                doStop()
                 stopSelf()
             }
         }
@@ -70,58 +87,88 @@ class CallRecordingService : Service() {
         return dir
     }
 
-    private fun startRecording() {
+    private fun doStart() {
         if (recorder != null) return
-        try {
-            goForeground()
-        } catch (e: Exception) {
-            // If we can't go foreground we can't legally record; give up quietly.
-            stopSelf()
-            return
-        }
 
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
         val file = File(recordingsDir(), "call_$stamp.aac")
         currentFile = file
 
-        // Call-line flavor tries the call-audio sources (both sides where the
-        // phone allows it); mic flavor records straight from the microphone.
-        val sources = if (BuildConfig.USE_CALL_AUDIO) {
-            intArrayOf(
-                MediaRecorder.AudioSource.VOICE_CALL,
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                MediaRecorder.AudioSource.MIC
+        // Call-line flavor tries call-audio sources (verified for real sound),
+        // then falls back to the microphone. Mic flavor goes straight to the mic.
+        val sources: List<Pair<Int, String>> = if (BuildConfig.USE_CALL_AUDIO) {
+            listOf(
+                MediaRecorder.AudioSource.VOICE_CALL to "callline",
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION to "voip",
+                MediaRecorder.AudioSource.MIC to "mic"
             )
         } else {
-            intArrayOf(MediaRecorder.AudioSource.MIC)
+            listOf(MediaRecorder.AudioSource.MIC to "mic")
         }
-        for (src in sources) {
-            val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(this)
-            } else {
-                @Suppress("DEPRECATION")
-                MediaRecorder()
-            }
-            try {
-                rec.setAudioSource(src)
-                rec.setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS)
-                rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                rec.setAudioEncodingBitRate(128000)
-                rec.setAudioSamplingRate(44100)
-                rec.setOutputFile(file.absolutePath)
-                rec.prepare()
-                rec.start()
-                recorder = rec
-                return
-            } catch (e: Exception) {
+
+        for ((index, pair) in sources.withIndex()) {
+            val (src, name) = pair
+            val isLast = index == sources.size - 1
+            val rec = buildRecorder(src, file) ?: continue
+            // Trust the microphone (last option); for call-audio sources, make sure
+            // sound is actually arriving before we commit to them.
+            if (!isLast && !hasSignal(rec)) {
+                try { rec.stop() } catch (_: Exception) {}
                 try { rec.release() } catch (_: Exception) {}
+                continue
             }
+            recorder = rec
+            usedSource = name
+            return
         }
         // Nothing worked — nothing to keep.
         currentFile = null
     }
 
-    private fun stopRecording() {
+    private fun buildRecorder(src: Int, file: File): MediaRecorder? {
+        val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            MediaRecorder(this)
+        } else {
+            @Suppress("DEPRECATION")
+            MediaRecorder()
+        }
+        return try {
+            rec.setAudioSource(src)
+            rec.setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS)
+            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            rec.setAudioEncodingBitRate(128000)
+            rec.setAudioSamplingRate(44100)
+            rec.setOutputFile(file.absolutePath)
+            rec.prepare()
+            rec.start()
+            rec
+        } catch (e: Exception) {
+            try { rec.release() } catch (_: Exception) {}
+            null
+        }
+    }
+
+    /**
+     * Samples the input level for ~1 second. Returns false if the source is
+     * delivering silence (the tell-tale sign of a blocked call-audio line), so
+     * the caller can fall back to a source that actually captures sound.
+     */
+    private fun hasSignal(rec: MediaRecorder): Boolean {
+        return try {
+            rec.maxAmplitude // first call just sets the baseline
+            var peak = 0
+            for (n in 0 until 7) {
+                Thread.sleep(150)
+                val a = try { rec.maxAmplitude } catch (e: Exception) { return true }
+                if (a > peak) peak = a
+            }
+            peak > 250 // anything above the noise floor means real audio is arriving
+        } catch (e: Exception) {
+            true // if we can't measure, keep this source rather than lose the call
+        }
+    }
+
+    private fun doStop() {
         val rec = recorder
         recorder = null
         if (rec != null) {
@@ -138,20 +185,18 @@ class CallRecordingService : Service() {
         if (f == null || !f.exists() || f.length() <= 0L) return
 
         val ctx = applicationContext
-        val emailOn = Prefs.emailConfigured(ctx)
-        Thread {
-            // Rename the file to include the call's number + direction, then send it.
-            val tagged = renameWithCallInfo(ctx, f)
-            if (emailOn) {
-                try {
-                    Backup.sendRecording(ctx, tagged)
-                    tagged.delete()
-                } catch (e: Exception) {
-                    // keep it; the background worker will retry
-                }
+        // Rename the file to include the call's number + direction (+ which source
+        // actually recorded it), then email + delete it if email is configured.
+        val tagged = renameWithCallInfo(ctx, f)
+        if (Prefs.emailConfigured(ctx)) {
+            try {
+                Backup.sendRecording(ctx, tagged)
+                tagged.delete()
+            } catch (e: Exception) {
+                // keep it; the background worker will retry
             }
-        }.start()
-        if (emailOn) BackupWorker.nudge(this)
+            BackupWorker.nudge(ctx)
+        }
     }
 
     /** Reads the most recent call's number + direction and renames the file to include it. */
@@ -162,9 +207,13 @@ class CallRecordingService : Service() {
             if (info.isNotEmpty()) break
             try { Thread.sleep(400) } catch (_: InterruptedException) {}
         }
-        if (info.isEmpty()) return f
+        val src = if (usedSource.isNotEmpty()) "_$usedSource" else ""
         val stamp = f.name.removePrefix("call_").removeSuffix(".aac").removeSuffix(".m4a")
-        val target = File(f.parentFile, "call_${info}_$stamp.aac")
+        val target = if (info.isEmpty()) {
+            File(f.parentFile, "call_${stamp}${src}.aac")
+        } else {
+            File(f.parentFile, "call_${info}_${stamp}${src}.aac")
+        }
         return if (f.renameTo(target)) target else f
     }
 
@@ -199,7 +248,8 @@ class CallRecordingService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (recorder != null) stopRecording()
+        exec.execute { doStop() }
+        exec.shutdown()
     }
 
     companion object {
